@@ -20,6 +20,7 @@
 */
 
 #include <SDL3/SDL.h>
+#include <limits.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include <SDL3_ttf/SDL_textengine.h>
 
@@ -2079,6 +2080,22 @@ TTF_Font *TTF_OpenFontWithProperties(SDL_PropertiesID props)
     stream->descriptor.pointer = font;
     stream->pos = 0;
     stream->size = (unsigned long)(SDL_GetIOSize(src) - src_offset);
+
+    /* Local VCMI patch: borrow stable SDL memory so FreeType can reference
+       font tables instead of copying them into every face. */
+    {
+        SDL_PropertiesID src_props = SDL_GetIOProperties(src);
+        const void *memory = SDL_GetPointerProperty(src_props, SDL_PROP_IOSTREAM_MEMORY_POINTER, NULL);
+        Sint64 memory_size = SDL_GetNumberProperty(src_props, SDL_PROP_IOSTREAM_MEMORY_SIZE_NUMBER, -1);
+        if (memory && memory_size >= 0 && memory_size == SDL_GetIOSize(src) &&
+            src_offset >= 0 && src_offset <= memory_size &&
+            (Uint64)memory_size <= (Uint64)SIZE_MAX &&
+            (Uint64)(memory_size - src_offset) <= (Uint64)ULONG_MAX) {
+            stream->base = (unsigned char *)memory + (size_t)src_offset;
+            stream->size = (unsigned long)(memory_size - src_offset);
+            stream->read = NULL;
+        }
+    }
 
     font->args.flags = FT_OPEN_STREAM;
     font->args.stream = stream;
